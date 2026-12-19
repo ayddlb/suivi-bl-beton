@@ -68,7 +68,6 @@ table{width:100%;border-collapse:collapse;font-size:14px}td{padding:4px 0;border
   </div>
   <label for="options">Options / adjuvant</label><input id="options" autocomplete="off">
   <label for="ouvrage">Ouvrage</label><select id="ouvrage"></select>
-  <button type="button" id="addOuv" class="secondary">+ Ajouter un ouvrage</button>
   <button type="button" id="send" class="big">✅ Valider et envoyer vers Forms</button>
   <button type="button" id="saveOnly" class="secondary">Enregistrer sans envoyer</button>
   <button type="button" id="clear" class="secondary">Effacer le formulaire</button>
@@ -105,10 +104,13 @@ const K = 'suivi-bl-beton-v1';
 const FIELDS = ['bl', 'date', 'formule', 'volume', 'options'];
 
 /* ---------- Données locales ---------- */
+// Liste identique à celle du Microsoft Forms (question « Ouvrage »)
+const OUVRAGES = ['Installations', 'Radier', 'Voiles RDJ', 'Prémurs isolés RDJ', 'Plancher haut RDJ', 'Voile RDC', 'Plancher haut RDC', 'Voile R+1', 'Plancher haut R+1', 'Voiles R+2'];
+const OUV_VERSION = 2;
 let data;
 try { data = JSON.parse(localStorage.getItem(K)); } catch {}
-if (!data || !Array.isArray(data.rows)) data = {rows: [], ouv: ['Radier', 'Voiles RDJ', 'Poteaux RDJ', 'Dalle RDJ', 'Longrines', 'Semelles', 'Autre'], cap: 7.5};
-if (!Array.isArray(data.ouv)) data.ouv = ['Autre'];
+if (!data || !Array.isArray(data.rows)) data = {rows: [], cap: 7.5};
+if (data.ouvVersion !== OUV_VERSION) { data.ouv = OUVRAGES.slice(); data.ouvVersion = OUV_VERSION; }
 if (!(data.cap > 0)) data.cap = 7.5;
 function persist() {
   try { localStorage.setItem(K, JSON.stringify(data)); return true; }
@@ -167,12 +169,6 @@ function render() {
 /* ---------- Formulaire ---------- */
 $('volume').addEventListener('input', calc);
 FIELDS.forEach(k => $(k).addEventListener('input', () => $(k).classList.remove('auto', 'missing')));
-$('addOuv').onclick = () => {
-  const v = prompt('Nom de l’ouvrage :')?.trim();
-  if (!v) return;
-  if (!data.ouv.includes(v)) { data.ouv.push(v); persist(); render(); }
-  $('ouvrage').value = v;
-};
 function showMsg(t, ok) { $('error').textContent = t; $('error').className = ok ? 'ok' : ''; }
 function readForm() {
   const bl = $('bl').value.trim(), date = $('date').value, formule = $('formule').value.trim(),
@@ -249,15 +245,57 @@ $('exportCSV').onclick = () => {
 $('restore').onchange = async e => {
   try {
     const d = JSON.parse(await e.target.files[0].text());
-    if (!Array.isArray(d.rows) || !Array.isArray(d.ouv)) throw Error();
-    if (confirm(`Remplacer les données du téléphone par la sauvegarde (${d.rows.length} BL) ?`)) { data = d; persist(); render(); }
+    if (!Array.isArray(d.rows)) throw Error();
+    if (confirm(`Remplacer les données du téléphone par la sauvegarde (${d.rows.length} BL) ?`)) { data = {...d, ouv: OUVRAGES.slice(), ouvVersion: OUV_VERSION, cap: d.cap > 0 ? d.cap : data.cap}; persist(); render(); }
   } catch { alert('Sauvegarde invalide'); }
   e.target.value = '';
 };
 
 /* ---------- Lecture du texte du BL ---------- */
 function toNum(s) { return Number(String(s).replace(/\s/g, '').replace(',', '.')); }
+// Corrige les erreurs de lecture courantes dans une désignation béton
+function cleanBeton(t) {
+  return t.replace(/\bB[PF]S[s5$]?\b/g, 'BPS').replace(/\bCEM\s?['’]?\s?([IlET1|]{1,3})\s?\/\s?([AB4])\b/gi, (m, c, ab) => 'CEM ' + c.replace(/[lET1|]/g, 'I') + '/' + ab.toUpperCase().replace('4', 'A'))
+    .replace(/\bCEM\s?[Il1|]{2,3}\b/g, m => 'CEM ' + m.slice(3).trim().replace(/[l1|]/g, 'I'))
+    .replace(/(\s)\S?([345]?)2[.,]5(\s?R?\b)/g, (m, sp, d, r) => sp + (d === '3' ? '32.5' : d === '5' ? '52.5' : '42.5') + r)
+    .replace(/\bD\s?(\d)[Zz]\b/g, 'D$12').replace(/\bD\s?[Zz](\d)\b/g, 'D2$1').replace(/\b[cC]([0-9O]{2})\/([0-9O]{2})\b/g, (m, a, b) => 'C' + a.replace(/O/g, '0') + '/' + b.replace(/O/g, '0')).replace(/\s+/g, ' ').trim();
+}
+// Modèle « Axe Seine Béton » (édité par WAYZZ) : tableau N° formule | Quantité | Description du béton
+function parseAxeSeine(text) {
+  const lines = text.split(/\r?\n/).map(l => l.replace(/\s+$/, ''));
+  const low = lines.map(l => l.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
+  const head = low.findIndex(l => /quantit/.test(l) && /descr/.test(l));
+  if (head < 0) return null;
+  const out = {};
+  // « N° bon de livraison 12200 » (on évite le titre « Bon de livraison », voisin du code postal de la centrale)
+  const b = text.match(/n\S{0,2}\s*bon\s+de\s+livr\S*[^\d\n]{0,40}(\d{3,10})\b(?![ \t]*[A-Za-z])/i) || text.match(/bon\s+de\s+livr\S*[^\d\n]{0,40}(\d{3,10})\b(?![ \t]*[A-Za-z])/i);
+  if (b) out.bl = b[1];
+  const d = text.match(/date\D{0,40}?(\d{1,2})\s?[\/.\-]\s?(\d{1,2})\s?[\/.\-]\s?(\d{4})/i);
+  if (d && +d[1] <= 31 && +d[2] <= 12) out.date = `${d[3]}-${d[2].padStart(2, '0')}-${d[1].padStart(2, '0')}`;
+  const end = low.findIndex((l, k) => k > head && /commande|total deliv/.test(l));
+  for (let k = head + 1; k < (end > 0 ? end : head + 6) && k < lines.length; k++) {
+    const m = lines[k].match(/(\d{1,2}[.,]\d{2,3})\s*[a-zA-Z³?*'’"]{1,3}\S{0,2}\s+(.*)$/) || lines[k].match(/(\d{1,2}[.,]\d{1,3})\s*[mn]\S{0,3}\s+(.*)$/);
+    if (!m) continue;
+    out.vol = m[1].replace('.', ',');
+    let desc = m[2];
+    const dm = desc.match(/^(.*?\bD\s?\d{2})\b/);                      // la désignation se termine par Dmax (D22, D20…)
+    desc = dm ? dm[1] : desc.split(/\s{2,}|\s(?:c\S{0,2}a?sse|classe|certif)/i)[0];
+    out.formule = cleanBeton(desc);
+    break;
+  }
+  const a = low.findIndex(l => /adjuvant/.test(l));
+  if (a >= 0) for (let k = a + 1; k <= a + 2 && k < lines.length; k++) {
+    const parts = lines[k].split(/\s{2,}/).map(x => x.trim()).filter(x => /[a-z]{3}/i.test(x) && !/^\W*C?EM\b|ciment|remarque/i.test(x));
+    if (parts.length) { out.opt = parts[parts.length - 1].replace(/^[^A-Za-z0-9]+/, ''); break; }
+  }
+  return out;
+}
 function parseBL(text, cap) {
+  const special = parseAxeSeine(text);
+  const generic = parseGeneric(text, cap);
+  return special ? {...generic, ...Object.fromEntries(Object.entries(special).filter(([, v]) => v))} : generic;
+}
+function parseGeneric(text, cap) {
   const out = {};
   const lines = text.split(/\r?\n/).map(s => s.replace(/\s+/g, ' ').trim()).filter(Boolean);
   const low = lines.map(l => l.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
@@ -314,7 +352,7 @@ function parseBL(text, cap) {
     const j = lines.findIndex(l => /\bC\s?\d{2}\s?\/\s?\d{2}\b|\bBPS\b|\bBCN\b|\bCEM\s?[IV]|\bX[CDFSAM]\d\b|\bS[1-5]\b.*\bD\s?\d{2}|\bDmax/i.test(l));
     if (j >= 0) out.formule = lines[j];
   }
-  if (out.formule) out.formule = out.formule.replace(/\bCEM\s?[Il1|]{2,3}\b/g, m => 'CEM ' + m.slice(3).trim().replace(/[l1|]/g, 'I')).replace(/\s*\d{1,2}[.,]\d{1,3}\s*(m3|m³).*$/i, '').trim().slice(0, 120);
+  if (out.formule) out.formule = cleanBeton(out.formule).replace(/\s*\d{1,2}[.,]\d{1,3}\s*(m3|m³).*$/i, '').trim().slice(0, 120);
 
   // Options / adjuvants
   const opt = lines.filter((l, k) => /adjuvant|retard|plastifi|hydrofu|fibre|accelera|entraineur|antigel|pompe|toupie tapis|tapis/.test(low[k]) && !/^(adjuvants?|options?)\s*:?\s*$/i.test(l));
@@ -329,11 +367,11 @@ async function prepareImage(file) {
   catch {
     src = await new Promise((ok, ko) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => ko(new Error('Photo illisible')); im.src = URL.createObjectURL(file); });
   }
-  const w0 = src.width, h0 = src.height, s = Math.min(1, 2400 / Math.max(w0, h0));
+  const w0 = src.width, h0 = src.height, s = Math.min(3, 2800 / Math.max(w0, h0));   // petites photos agrandies, grandes réduites
   const w = Math.round(w0 * s), h = Math.round(h0 * s);
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   const ctx = c.getContext('2d', {willReadFrequently: true});
-  ctx.drawImage(src, 0, 0, w, h);
+  ctx.imageSmoothingQuality = 'high'; ctx.drawImage(src, 0, 0, w, h);
   const img = ctx.getImageData(0, 0, w, h), p = img.data, hist = new Uint32Array(256);
   for (let k = 0; k < p.length; k += 4) { const g = (p[k] * 77 + p[k + 1] * 150 + p[k + 2] * 29) >> 8; p[k] = g; hist[g]++; }
   // étirement du contraste (2 % les plus sombres → noir, 2 % les plus clairs → blanc)
@@ -343,7 +381,27 @@ async function prepareImage(file) {
   const span = Math.max(1, hi - lo);
   for (let k = 0; k < p.length; k += 4) { const v = Math.max(0, Math.min(255, (p[k] - lo) * 255 / span)); p[k] = p[k + 1] = p[k + 2] = v; }
   ctx.putImageData(img, 0, 0);
-  return c;
+  const angle = skewAngle(p, w, h);
+  if (Math.abs(angle) < 0.3) return c;
+  const r = document.createElement('canvas'); r.width = w; r.height = h;
+  const rc = r.getContext('2d'); rc.fillStyle = '#fff'; rc.fillRect(0, 0, w, h);
+  rc.translate(w / 2, h / 2); rc.rotate(-angle * Math.PI / 180); rc.drawImage(c, -w / 2, -h / 2);
+  return r;
+}
+// Cherche l'inclinaison (−6° à +6°) pour laquelle les lignes de texte sont les plus horizontales
+function skewAngle(p, w, h) {
+  const step = Math.max(2, Math.round(w / 700)), pts = [];
+  // bords de lettres : pixel sombre suivi d'un pixel clair (ignore les grands aplats comme la table ou l'ombre)
+  for (let y = 0; y < h; y += step) for (let x = 0; x < w - step; x += step) { const i = (y * w + x) * 4; if (p[i] < 110 && p[i + 4 * step] > 170) pts.push(x, y); }
+  if (pts.length < 200) return 0;
+  let best = 0, bestScore = -1;
+  for (let a = -6; a <= 6.001; a += 0.25) {
+    const sn = Math.sin(a * Math.PI / 180), cs = Math.cos(a * Math.PI / 180), bins = new Float64Array(Math.ceil((w + h) / step) + 4), off = w / step;
+    for (let k = 0; k < pts.length; k += 2) bins[Math.floor((pts[k + 1] * cs - pts[k] * sn) / step + off)]++;
+    let sc = 0; for (let k = 0; k < bins.length; k++) sc += bins[k] * bins[k];
+    if (sc > bestScore) { bestScore = sc; best = a; }
+  }
+  return best;
 }
 
 /* ---------- Moteur OCR (fichiers du site, Internet en secours) ---------- */
@@ -377,7 +435,7 @@ function getWorker() {
       let w;
       try { w = await timeout(createLocalWorker(), 120000, 'Démarrage du moteur trop long'); }
       catch (e) { console.warn('OCR local indisponible, essai Internet', e); w = await timeout(createCdnWorker(), 120000, 'Démarrage du moteur trop long'); }
-      await w.setParameters({preserve_interword_spaces: '1', user_defined_dpi: '300'});
+      await w.setParameters({preserve_interword_spaces: '1', user_defined_dpi: '300', tessedit_pageseg_mode: '6'});
       return w;
     })();
     workerPromise.catch(() => { workerPromise = null; });
@@ -399,12 +457,21 @@ async function readPhoto(f) {
   $('status').textContent = 'Photo chargée. Préparation…'; $('rawBox').hidden = true;
   try {
     const [worker, canvas] = await Promise.all([getWorker(), prepareImage(f)]);
-    const r = await timeout(worker.recognize(canvas), 90000, 'Lecture trop longue');
-    const text = r.data.text || '';
+    await worker.setParameters({tessedit_pageseg_mode: '6'});
+    let text = (await timeout(worker.recognize(canvas), 90000, 'Lecture trop longue')).data.text || '';
+    let o = parseBL(text, data.cap);
+    const need = ['bl', 'date', 'formule', 'vol', 'opt'];
+    if (need.some(k => !o[k])) {                     // champs manquants : seconde lecture en mode automatique
+      $('status').textContent = 'Seconde lecture pour compléter…';
+      await worker.setParameters({tessedit_pageseg_mode: '3'});
+      const t2 = (await timeout(worker.recognize(canvas), 90000, 'Lecture trop longue')).data.text || '';
+      const o2 = parseBL(t2, data.cap);
+      need.forEach(k => { if (!o[k] && o2[k]) o[k] = o2[k]; });
+      text += '\n\n----- seconde lecture -----\n' + t2;
+    }
     $('raw').textContent = text; $('rawBox').hidden = !text.trim();
     if (!text.trim()) throw new Error('Aucun texte reconnu : reprenez une photo nette et bien cadrée.');
     FIELDS.forEach(k => $(k).value = '');
-    const o = parseBL(text, data.cap);
     mark('bl', o.bl); mark('date', o.date); mark('formule', o.formule); mark('volume', o.vol); mark('options', o.opt);
     $('options').classList.remove('missing');
     calc();

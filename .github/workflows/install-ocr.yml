@@ -1,11 +1,8 @@
 name: Installer moteur OCR local
+# Lancement manuel uniquement (onglet Actions > Installer moteur OCR local > Run workflow).
+# Retélécharge les fichiers du moteur de lecture dans ocr/ et vérifie l'application.
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - '.github/workflows/install-ocr.yml'
-      - 'scripts/install-ocr.sh'
-      - 'scripts/patch-ocr.py'
 permissions:
   contents: write
 jobs:
@@ -13,42 +10,35 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          persist-credentials: true
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
-      - name: Installer le moteur OCR et les modèles français
+          node-version: '22'
+      - name: Installer le moteur OCR et le modèle français
         run: bash scripts/install-ocr.sh
       - name: Vérifier les composants locaux
         run: |
           test -s ocr/tesseract.min.js
           test -s ocr/worker.min.js
-          test -s ocr/core/tesseract-core.wasm.js
-          test -s ocr/core/tesseract-core.wasm
+          test -s ocr/core/tesseract-core-simd-lstm.wasm.js
+          test -s ocr/core/tesseract-core-lstm.wasm.js
           test -s ocr/lang/fra.traineddata.gz
           gzip -t ocr/lang/fra.traineddata.gz
-      - name: Configurer l'application pour les fichiers locaux
-        run: |
-          if ! grep -q "workerPath:new URL('./ocr/worker.min.js'" index.html; then python3 scripts/patch-ocr.py; fi
-      - name: Vérifier la syntaxe JavaScript et les liens OCR
+      - name: Vérifier la syntaxe JavaScript de l'application
         run: |
           python3 - <<'PY'
           from pathlib import Path
           import re
-          s=Path('index.html').read_text()
-          scripts=re.findall(r'<script>(.*?)</script>',s,re.S)
-          assert len(scripts)==1
-          Path('/tmp/bl-app.js').write_text(scripts[0])
-          assert "./ocr/tesseract.min.js" in s
-          assert "./ocr/worker.min.js" in s
-          assert "./ocr/lang/" in s
-          assert 'function openForms()' in s
+          s = Path('index.html').read_text(encoding='utf-8')
+          scripts = re.findall(r'<script>(.*?)</script>', s, re.S)
+          assert len(scripts) == 1
+          assert "./ocr/tesseract.min.js" in s and "./ocr/lang/" in s
+          assert 'forms.cloud.microsoft' in s
+          Path('/tmp/bl-app.js').write_text(scripts[0], encoding='utf-8')
           PY
           node --check /tmp/bl-app.js
-      - name: Publier les composants et l'application
+      - name: Publier les composants mis à jour
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add ocr/ index.html
-          if ! git diff --cached --quiet; then git commit -m 'Activer OCR français autonome sur GitHub Pages'; git push; fi
+          git add ocr/
+          if ! git diff --cached --quiet; then git commit -m 'Mettre à jour le moteur OCR local'; git push; fi

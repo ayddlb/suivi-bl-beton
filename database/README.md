@@ -3,7 +3,7 @@
 La version actuelle de `index.html` conserve les données dans le navigateur (`localStorage`). Le fichier `schema.sql` prépare une base PostgreSQL Supabase avec une ligne par bon de livraison et une sécurité RLS par utilisateur.
 
 ## Mise en place
-1. Créer un projet sur https://<scrubbed-url-domain>/dashboard (compte nécessaire).
+1. Créer un projet sur https://supabase.com/dashboard (compte nécessaire).
 2. Ouvrir **SQL Editor**, coller `schema.sql`, puis exécuter.
 3. Dans **Project Settings > API Keys**, récupérer uniquement la **publishable key** (jamais `service_role` ou une clé secrète) et l'URL du projet.
 4. Configurer l'authentification Supabase Auth pour l'utilisateur.

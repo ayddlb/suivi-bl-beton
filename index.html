@@ -1,3 +1,431 @@
-<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Suivi BL béton</title><style>body{font:16px system-ui;background:#edf1f5;margin:0;color:#203040}header{background:#1f4e79;color:white;padding:18px;font-weight:bold}main{max-width:600px;margin:auto;padding:12px}.card{background:white;border-radius:12px;padding:15px;margin-bottom:12px}label{display:block;margin:12px 0 4px}input,select,button{box-sizing:border-box;width:100%;padding:12px;font:inherit;border:1px solid #aab;border-radius:8px}button{background:#1f4e79;color:white;margin:9px 0;cursor:pointer}.row{display:flex;gap:10px}.row>div{flex:1;min-width:0}nav{display:flex;gap:5px}section{display:none}section.active{display:block}.item{border-bottom:1px solid #ddd;padding:10px 0}img{max-width:100%;max-height:250px}.hint{font-size:14px;color:#435363}#status{white-space:pre-wrap;overflow-wrap:anywhere}</style><header>Suivi des bons de livraison béton</header><main><nav><button type="button" onclick="tab('new')">Nouveau BL</button><button type="button" onclick="tab('history')">Historique</button><button type="button" onclick="tab('settings')">Réglages</button></nav><section id="new" class="active"><div class="card"><button type="button" id="takePhoto">📷 Prendre une photo du BL</button><button type="button" id="choosePhoto">🖼️ Choisir une photo existante</button><input type="file" id="photo" accept="image/*" capture="environment" hidden><input type="file" id="gallery" accept="image/*" hidden><p class="hint">Compatible avec les navigateurs mobiles modernes qui autorisent l'accès aux photos. Connexion Internet nécessaire au premier chargement de la reconnaissance.</p><img id="preview" alt="Aperçu du BL"><p id="status" role="status" aria-live="polite"></p></div><div class="card"><div class="row"><div><label>N° BL</label><input id="bl"></div><div><label>Date</label><input type="date" id="date"></div></div><label>Description béton</label><input id="formule"><div class="row"><div><label>Volume livré (m³)</label><input id="volume" inputmode="decimal" oninput="calc()"></div><div><label>Volume incomplet</label><p id="inc">-</p></div></div><label>Options / adjuvant</label><input id="options"><label>Ouvrage (manuel)</label><select id="ouvrage"></select><button type="button" onclick="addOuv()">Ajouter un ouvrage</button><button type="button" onclick="saveBL()">Valider et ajouter localement</button><button type="button" onclick="openForms()">Ouvrir Microsoft Forms prérempli</button><p class="hint">Vérifiez les champs puis cliquez sur Envoyer dans Microsoft Forms. L'historique local n'est pas synchronisé avec OneDrive.</p><p id="error" role="alert"></p></div></section><section id="history"><div class="card"><h3>Livraisons enregistrées localement</h3><p id="totals"></p><div id="list"></div><button type="button" onclick="exportCSV()">Exporter vers Excel (CSV)</button></div></section><section id="settings"><div class="card"><label>Capacité camion (m³)</label><input id="capacity" value="7,5"><button type="button" onclick="setCap()">Enregistrer</button><button type="button" onclick="backup()">Sauvegarder les BL (JSON)</button><label>Restaurer une sauvegarde</label><input type="file" id="restore" accept=".json"></div></section></main><script>
-const $=id=>document.getElementById(id),K='suivi-bl-beton-v1';let data;try{data=JSON.parse(localStorage.getItem(K))}catch{}data=data||{rows:[],ouv:['Radier','Voiles RDJ','Poteaux RDJ','Dalle RDJ','Longrines','Semelles','Autre'],cap:7.5};function persist(){localStorage.setItem(K,JSON.stringify(data))}function n(v){return Number(String(v).replace(',','.'))}function fmt(v){return v.toFixed(2).replace('.',',')}function tab(id){document.querySelectorAll('section').forEach(s=>s.classList.toggle('active',s.id===id));render()}function calc(){const v=n($('volume').value);$('inc').textContent=$('volume').value&&Number.isFinite(v)?fmt(Math.max(0,data.cap-v))+' m³':'-'}function render(){const selected=$('ouvrage').value;$('ouvrage').replaceChildren(new Option('Choisir un ouvrage',''),...data.ouv.map(o=>new Option(o,o)));$('ouvrage').value=selected;$('capacity').value=String(data.cap).replace('.',',');$('totals').textContent=data.rows.length+' BL · '+fmt(data.rows.reduce((s,r)=>s+r.vol,0))+' m³ livrés';$('list').replaceChildren(...data.rows.map(r=>{const d=document.createElement('div');d.className='item';d.textContent='BL '+r.bl+' | '+r.date+' | '+r.formule+' | '+fmt(r.vol)+' m³ | '+r.ouv+' | incomplet '+fmt(r.inc)+' m³';return d}));calc()}function addOuv(){const v=prompt('Nom de l’ouvrage :')?.trim();if(v&&!data.ouv.includes(v)){data.ouv.push(v);persist();render();$('ouvrage').value=v}}function valid(){const bl=$('bl').value.trim(),date=$('date').value,formule=$('formule').value.trim(),vol=n($('volume').value),ouv=$('ouvrage').value;if(!bl||!date||!formule||!ouv||!$('volume').value||!Number.isFinite(vol)||vol<=0||vol>data.cap){$('error').textContent='Vérifiez les champs et le volume (maximum '+data.cap+' m³).';return null}$('error').textContent='';return{bl,date,formule,vol,inc:Math.max(0,data.cap-vol),opt:$('options').value,ouv}}function saveBL(){const r=valid();if(!r)return;if(data.rows.some(x=>x.bl===r.bl)&&!confirm('Numéro BL déjà enregistré. Continuer ?'))return;data.rows.push(r);persist();['bl','date','formule','volume','options'].forEach(k=>$(k).value='');$('error').textContent='BL enregistré localement. Pour OneDrive, envoyez aussi Microsoft Forms.';render()}function openForms(){const r=valid();if(!r)return;const u=new URL('https://<scrubbed-url-domain>/Pages/ResponsePage.aspx');u.searchParams.set('id','4utmgHLiekuHVIvRfC47SwGJAgUz2RpAqjN57YuCWZpUQVJFQ1JDOFg2TklSTFRFNEY4NU9XQTRPNC4u');const fields={'raa4fc3cdc33543cca4b61d12babdbe1e':r.bl,'r5b3f87589c474ac6ac43e23367569ec7':r.ouv,'r413891f6798547079daacbe8442e0635':r.formule,'rc8694b56d6cd4ce3857fe30b59929688':r.date.split('-').reverse().join('/'),'r5afca7f7a36c4ef9bd19335c32ce4b38':String(r.vol).replace('.',','),'rc501a4ddff4840a69c8a7c69f11eeb1b':String(r.inc).replace('.',','),'r8c157abbd2ed4650bcd834f27fd070da':r.opt};Object.entries(fields).forEach(([k,v])=>u.searchParams.set(k,v));window.location.href=u.toString()}function setCap(){const v=n($('capacity').value);if(!(v>0&&v<30))return alert('Capacité invalide');data.cap=v;persist();render()}function download(name,content,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([content],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}function backup(){download('sauvegarde_beton.json',JSON.stringify(data),'application/json')}function exportCSV(){const rows=[['Date','N° BL','Description béton','Volume livré (m³)','Volume incomplet (m³)','Options','Ouvrage'],...data.rows.map(r=>[r.date,r.bl,r.formule,fmt(r.vol),fmt(r.inc),r.opt,r.ouv])];download('Livraisons_Beton.csv','\ufeff'+rows.map(row=>row.map(x=>'"'+String(x??'').replaceAll('"','""')+'"').join(';')).join('\r\n'),'text/csv;charset=utf-8')}$('restore').onchange=async e=>{try{const d=JSON.parse(await e.target.files[0].text());if(!Array.isArray(d.rows)||!Array.isArray(d.ouv))throw Error();if(confirm('Remplacer les données locales ?')){data=d;persist();render()}}catch{alert('Sauvegarde invalide')}};function parse(text){const lines=text.split(/\r?\n/).map(s=>s.trim());const b=text.match(/(?:bon de livraison|n° bl)\D{0,25}(\d{3,12})/i);if(b)$('bl').value=b[1];const d=text.match(/\b(\d{2})\/(\d{2})\/(\d{4})\b/);if(d)$('date').value=d[3]+'-'+d[2]+'-'+d[1];let i=lines.findIndex(x=>/description du b[eé]ton/i.test(x));if(i>=0)$('formule').value=lines[i].replace(/^.*?description du b[eé]ton\s*:?/i,'').trim()||lines[i+1]||'';i=lines.findIndex(x=>/quantit[eé]/i.test(x));if(i>=0)$('volume').value=(lines[i+1]||'').match(/\d+[.,]?\d*/)?.[0]||'';calc()}
-let busy=false;function loadScript(src){return new Promise((ok,fail)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>fail(new Error('Téléchargement du moteur bloqué : '+src));document.head.append(s)})}function timeout(p,ms){return Promise.race([p,new Promise((_,reject)=>setTimeout(()=>reject(new Error('Délai dépassé lors du chargement du moteur OCR')),ms))])}async function readPhoto(f){if(!f||busy)return;busy=true;$('takePhoto').disabled=true;$('choosePhoto').disabled=true;const url=URL.createObjectURL(f);$('preview').src=url;$('status').textContent='Photo chargée. Initialisation de la reconnaissance...';let worker;try{if(!window.Tesseract){let last;for(const src of ['https://<scrubbed-url-domain>/npm/tesseract.js@5/dist/tesseract.min.js','https://<scrubbed-url-domain>/tesseract.js@5/dist/tesseract.min.js']){try{await timeout(loadScript(src),15000);if(window.Tesseract)break}catch(e){last=e}}if(!window.Tesseract)throw last||new Error('Moteur OCR non chargé')}const config={logger:m=>{if(m.status)$('status').textContent='Reconnaissance : '+m.status+(typeof m.progress==='number'?' '+Math.round(m.progress*100)+' %':'')},errorHandler:e=>{$('status').textContent='Erreur OCR : '+String(e)}};try{worker=await timeout(Tesseract.createWorker('fra',1,config),45000)}catch(e){$('status').textContent='Modèle français indisponible. Essai du modèle alternatif...';worker=await timeout(Tesseract.createWorker('eng',1,{...config,cacheMethod:'none'}),45000)}const r=await timeout(worker.recognize(f),60000);if(!r.data.text.trim())throw new Error('Aucun texte reconnu : reprendre une photo nette, bien cadrée.');parse(r.data.text);$('status').textContent='Lecture terminée. Vérifiez les informations reconnues avant envoi.'}catch(e){$('status').textContent='Lecture automatique impossible : '+(e?.message||String(e))+'\nVérifiez la connexion Internet, essayez une photo existante ou saisissez les champs manuellement.'}finally{if(worker)try{await worker.terminate()}catch{}busy=false;$('takePhoto').disabled=false;$('choosePhoto').disabled=false;setTimeout(()=>URL.revokeObjectURL(url),60000)}}$('takePhoto').addEventListener('click',()=>{$('photo').click()});$('choosePhoto').addEventListener('click',()=>{$('gallery').click()});$('photo').addEventListener('change',e=>{readPhoto(e.target.files[0]);e.target.value=''});$('gallery').addEventListener('change',e=>{readPhoto(e.target.files[0]);e.target.value=''});render();</script></html>
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#1f4e79">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Suivi BL béton</title>
+<style>
+body{font:16px system-ui,-apple-system,sans-serif;background:#edf1f5;margin:0;color:#203040}
+header{background:#1f4e79;color:#fff;padding:16px;font-weight:bold;font-size:18px}
+main{max-width:600px;margin:auto;padding:12px}
+.card{background:#fff;border-radius:12px;padding:15px;margin-bottom:12px}
+label{display:block;margin:12px 0 4px;font-weight:600;font-size:15px}
+input,select,button{box-sizing:border-box;width:100%;padding:12px;font:inherit;border:1px solid #aab;border-radius:8px;background:#fff;color:inherit}
+input.auto{border:2px solid #2e8b57;background:#f1faf4}
+input.missing{border:2px solid #e08a00;background:#fff7e8}
+button{background:#1f4e79;color:#fff;margin:6px 0;cursor:pointer;border:none}
+button.secondary{background:#e3e9f0;color:#1f4e79}
+button.big{font-size:18px;padding:16px}
+button:disabled{opacity:.5}
+.row{display:flex;gap:10px}.row>div{flex:1;min-width:0}
+nav{display:flex;gap:5px}nav button{background:#c9d5e2;color:#1f4e79}nav button.on{background:#1f4e79;color:#fff}
+section{display:none}section.active{display:block}
+.item{border-bottom:1px solid #ddd;padding:10px 0}.item .actions{display:flex;gap:6px}.item .actions button{padding:6px;font-size:14px}
+.badge{display:inline-block;font-size:12px;padding:2px 6px;border-radius:6px;background:#dfe;color:#164}.badge.no{background:#fed;color:#843}
+img#preview{max-width:100%;max-height:250px;display:none;margin-top:8px}
+.hint{font-size:14px;color:#435363}
+#status{white-space:pre-wrap;overflow-wrap:anywhere}
+#error{color:#b00020;font-weight:600}#error.ok{color:#1d6b3a}
+.bar{height:6px;background:#dde;border-radius:3px;overflow:hidden;margin-top:6px;display:none}.bar>div{height:100%;width:0;background:#2e8b57;transition:width .2s}
+details{margin-top:10px}pre{white-space:pre-wrap;font-size:12px;background:#f4f6f8;padding:8px;border-radius:6px;max-height:220px;overflow:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}td{padding:4px 0;border-bottom:1px solid #eee}td:last-child{text-align:right}
+</style>
+</head>
+<body>
+<header>Suivi des bons de livraison béton</header>
+<main>
+<nav>
+ <button type="button" class="on" data-tab="new">Nouveau BL</button>
+ <button type="button" data-tab="history">Historique</button>
+ <button type="button" data-tab="settings">Réglages</button>
+</nav>
+
+<section id="new" class="active">
+ <div class="card">
+  <button type="button" id="takePhoto" class="big">📷 Prendre une photo du BL</button>
+  <button type="button" id="choosePhoto" class="secondary">🖼️ Choisir une photo existante</button>
+  <input type="file" id="photo" accept="image/*" capture="environment" hidden>
+  <input type="file" id="gallery" accept="image/*" hidden>
+  <p class="hint">Astuce : BL bien à plat, toute la feuille dans le cadre, sans reflet ni ombre.</p>
+  <img id="preview" alt="Aperçu du BL">
+  <div class="bar" id="bar"><div></div></div>
+  <p id="status" role="status" aria-live="polite"></p>
+  <details id="rawBox" hidden><summary>Voir le texte lu</summary><pre id="raw"></pre></details>
+ </div>
+ <div class="card">
+  <p class="hint">Vert = lu sur la photo, orange = à compléter. Vérifiez tout avant l'envoi.</p>
+  <div class="row">
+   <div><label for="bl">N° BL</label><input id="bl" autocomplete="off"></div>
+   <div><label for="date">Date</label><input type="date" id="date"></div>
+  </div>
+  <label for="formule">Description béton</label><input id="formule" autocomplete="off">
+  <div class="row">
+   <div><label for="volume">Volume livré (m³)</label><input id="volume" inputmode="decimal" autocomplete="off"></div>
+   <div><label>Volume incomplet</label><p id="inc">-</p></div>
+  </div>
+  <label for="options">Options / adjuvant</label><input id="options" autocomplete="off">
+  <label for="ouvrage">Ouvrage</label><select id="ouvrage"></select>
+  <button type="button" id="addOuv" class="secondary">+ Ajouter un ouvrage</button>
+  <button type="button" id="send" class="big">✅ Valider et envoyer vers Forms</button>
+  <button type="button" id="saveOnly" class="secondary">Enregistrer sans envoyer</button>
+  <button type="button" id="clear" class="secondary">Effacer le formulaire</button>
+  <p class="hint">Le BL est gardé dans l'historique, puis Microsoft Forms s'ouvre prérempli : appuyez sur <b>Envoyer</b> dans Forms pour qu'il arrive sur OneDrive.</p>
+  <p id="error" role="alert"></p>
+ </div>
+</section>
+
+<section id="history">
+ <div class="card">
+  <h3>Livraisons enregistrées</h3>
+  <p id="totals"></p>
+  <table id="byOuv"></table>
+  <div id="list"></div>
+  <button type="button" id="exportCSV">Exporter vers Excel (CSV)</button>
+ </div>
+</section>
+
+<section id="settings">
+ <div class="card">
+  <label for="capacity">Capacité camion (m³)</label><input id="capacity" inputmode="decimal">
+  <button type="button" id="setCap">Enregistrer</button>
+  <button type="button" id="backup" class="secondary">Sauvegarder les BL (JSON)</button>
+  <label for="restore">Restaurer une sauvegarde</label><input type="file" id="restore" accept=".json,application/json">
+  <p class="hint">Les BL de l'historique sont stockés sur ce téléphone. Faites une sauvegarde de temps en temps.</p>
+ </div>
+</section>
+</main>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const K = 'suivi-bl-beton-v1';
+const FIELDS = ['bl', 'date', 'formule', 'volume', 'options'];
+
+/* ---------- Données locales ---------- */
+let data;
+try { data = JSON.parse(localStorage.getItem(K)); } catch {}
+if (!data || !Array.isArray(data.rows)) data = {rows: [], ouv: ['Radier', 'Voiles RDJ', 'Poteaux RDJ', 'Dalle RDJ', 'Longrines', 'Semelles', 'Autre'], cap: 7.5};
+if (!Array.isArray(data.ouv)) data.ouv = ['Autre'];
+if (!(data.cap > 0)) data.cap = 7.5;
+function persist() {
+  try { localStorage.setItem(K, JSON.stringify(data)); return true; }
+  catch { alert("Impossible d'enregistrer sur ce téléphone (mémoire pleine ou navigation privée)."); return false; }
+}
+const num = v => Number(String(v).trim().replace(/\s/g, '').replace(',', '.'));
+const fmt = v => (Number(v) || 0).toFixed(2).replace('.', ',');
+const todayISO = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+const frDate = iso => iso ? iso.split('-').reverse().join('/') : '';
+
+/* ---------- Affichage ---------- */
+function tab(id) {
+  document.querySelectorAll('section').forEach(s => s.classList.toggle('active', s.id === id));
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === id));
+  render();
+}
+document.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => tab(b.dataset.tab)));
+
+function calc() {
+  const raw = $('volume').value, v = num(raw);
+  $('inc').textContent = raw && Number.isFinite(v) ? fmt(Math.max(0, data.cap - v)) + ' m³' : '-';
+}
+function render() {
+  const sel = $('ouvrage').value;
+  $('ouvrage').replaceChildren(new Option('Choisir un ouvrage', ''), ...data.ouv.map(o => new Option(o, o)));
+  $('ouvrage').value = data.ouv.includes(sel) ? sel : '';
+  $('capacity').value = String(data.cap).replace('.', ',');
+  const total = data.rows.reduce((s, r) => s + (Number(r.vol) || 0), 0);
+  const today = todayISO();
+  const todayVol = data.rows.filter(r => r.date === today).reduce((s, r) => s + (Number(r.vol) || 0), 0);
+  $('totals').textContent = `${data.rows.length} BL · ${fmt(total)} m³ livrés · aujourd'hui : ${fmt(todayVol)} m³`;
+  const per = {};
+  data.rows.forEach(r => per[r.ouv] = (per[r.ouv] || 0) + (Number(r.vol) || 0));
+  $('byOuv').replaceChildren(...Object.entries(per).map(([o, v]) => {
+    const tr = document.createElement('tr');
+    tr.append(Object.assign(document.createElement('td'), {textContent: o}), Object.assign(document.createElement('td'), {textContent: fmt(v) + ' m³'}));
+    return tr;
+  }));
+  const rows = data.rows.map((r, i) => ({r, i})).reverse();
+  $('list').replaceChildren(...rows.map(({r, i}) => {
+    const d = document.createElement('div'); d.className = 'item';
+    const t = document.createElement('div');
+    t.textContent = `BL ${r.bl} | ${frDate(r.date)} | ${r.formule} | ${fmt(r.vol)} m³ | ${r.ouv}` + (r.inc > 0 ? ` | incomplet ${fmt(r.inc)} m³` : '') + (r.opt ? ` | ${r.opt}` : '') + ' ';
+    const b = document.createElement('span'); b.className = 'badge' + (r.sent ? '' : ' no'); b.textContent = r.sent ? 'Forms ouvert' : 'non envoyé';
+    t.append(b);
+    const a = document.createElement('div'); a.className = 'actions';
+    const re = document.createElement('button'); re.type = 'button'; re.textContent = 'Envoyer vers Forms';
+    re.onclick = () => { data.rows[i].sent = true; persist(); openForms(data.rows[i]); render(); };
+    const del = document.createElement('button'); del.type = 'button'; del.className = 'secondary'; del.textContent = 'Supprimer';
+    del.onclick = () => { if (confirm(`Supprimer le BL ${r.bl} de l'historique du téléphone ?\n(Cela ne supprime rien sur OneDrive.)`)) { data.rows.splice(i, 1); persist(); render(); } };
+    a.append(re, del); d.append(t, a); return d;
+  }));
+  calc();
+}
+
+/* ---------- Formulaire ---------- */
+$('volume').addEventListener('input', calc);
+FIELDS.forEach(k => $(k).addEventListener('input', () => $(k).classList.remove('auto', 'missing')));
+$('addOuv').onclick = () => {
+  const v = prompt('Nom de l’ouvrage :')?.trim();
+  if (!v) return;
+  if (!data.ouv.includes(v)) { data.ouv.push(v); persist(); render(); }
+  $('ouvrage').value = v;
+};
+function showMsg(t, ok) { $('error').textContent = t; $('error').className = ok ? 'ok' : ''; }
+function readForm() {
+  const bl = $('bl').value.trim(), date = $('date').value, formule = $('formule').value.trim(),
+        vol = num($('volume').value), ouv = $('ouvrage').value;
+  const miss = [];
+  if (!bl) miss.push('N° BL'); if (!date) miss.push('date'); if (!formule) miss.push('description');
+  if (!$('volume').value || !Number.isFinite(vol) || vol <= 0) miss.push('volume'); if (!ouv) miss.push('ouvrage');
+  if (miss.length) { showMsg('À compléter : ' + miss.join(', ') + '.'); return null; }
+  if (vol > data.cap && !confirm(`Le volume (${fmt(vol)} m³) dépasse la capacité camion réglée (${fmt(data.cap)} m³). Continuer ?`)) return null;
+  const today = todayISO();
+  if (date > today && !confirm('La date du BL est dans le futur. Continuer ?')) return null;
+  if (data.rows.some(x => x.bl === bl) && !confirm(`Le BL n° ${bl} est déjà dans l'historique. L'enregistrer quand même ?`)) return null;
+  showMsg('');
+  return {bl, date, formule, vol, inc: Math.max(0, +(data.cap - vol).toFixed(3)), opt: $('options').value.trim(), ouv, ts: Date.now(), sent: false};
+}
+function clearForm() {
+  FIELDS.forEach(k => { $(k).value = ''; $(k).classList.remove('auto', 'missing'); });
+  $('ouvrage').value = ''; $('preview').style.display = 'none'; $('preview').removeAttribute('src');
+  $('status').textContent = ''; $('rawBox').hidden = true; calc();
+}
+$('clear').onclick = () => { clearForm(); showMsg(''); };
+$('saveOnly').onclick = () => {
+  const r = readForm(); if (!r) return;
+  data.rows.push(r); if (!persist()) return;
+  clearForm(); render(); showMsg(`BL ${r.bl} enregistré (non envoyé). Vous pourrez l'envoyer depuis l'historique.`, true);
+};
+$('send').onclick = () => {
+  const r = readForm(); if (!r) return;
+  r.sent = true; data.rows.push(r); if (!persist()) return;
+  openForms(r);
+  clearForm(); render(); showMsg(`BL ${r.bl} enregistré. Terminez en appuyant sur « Envoyer » dans Microsoft Forms.`, true);
+};
+
+/* ---------- Microsoft Forms prérempli ---------- */
+function formsUrl(r) {
+  const u = new URL('https://forms.cloud.microsoft/Pages/ResponsePage.aspx');
+  u.searchParams.set('id', '4utmgHLiekuHVIvRfC47SwGJAgUz2RpAqjN57YuCWZpUQVJFQ1JDOFg2TklSTFRFNEY4NU9XQTRPNC4u');
+  const f = {
+    'raa4fc3cdc33543cca4b61d12babdbe1e': r.bl,
+    'r5b3f87589c474ac6ac43e23367569ec7': r.ouv,
+    'r413891f6798547079daacbe8442e0635': r.formule,
+    'rc8694b56d6cd4ce3857fe30b59929688': frDate(r.date),
+    'r5afca7f7a36c4ef9bd19335c32ce4b38': String(r.vol).replace('.', ','),
+    'rc501a4ddff4840a69c8a7c69f11eeb1b': String(r.inc).replace('.', ','),
+    'r8c157abbd2ed4650bcd834f27fd070da': r.opt || ''
+  };
+  Object.entries(f).forEach(([k, v]) => u.searchParams.set(k, v));
+  return u.toString();
+}
+function openForms(r) {
+  const url = formsUrl(r);
+  const w = window.open(url, '_blank');
+  if (!w) window.location.href = url;   // fenêtre bloquée : on ouvre dans la même page (le BL est déjà enregistré)
+}
+
+/* ---------- Réglages, sauvegardes ---------- */
+$('setCap').onclick = () => {
+  const v = num($('capacity').value);
+  if (!(v > 0 && v < 30)) return alert('Capacité invalide');
+  data.cap = v; persist(); render(); alert('Capacité enregistrée : ' + fmt(v) + ' m³');
+};
+function download(name, content, type) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([content], {type})); a.download = name;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+$('backup').onclick = () => download('sauvegarde_beton_' + todayISO() + '.json', JSON.stringify(data), 'application/json');
+$('exportCSV').onclick = () => {
+  const rows = [['Date', 'N° BL', 'Description béton', 'Volume livré (m³)', 'Volume incomplet (m³)', 'Options', 'Ouvrage'],
+    ...data.rows.map(r => [frDate(r.date), r.bl, r.formule, fmt(r.vol), fmt(r.inc), r.opt, r.ouv])];
+  download('Livraisons_Beton.csv', '\ufeff' + rows.map(row => row.map(x => '"' + String(x ?? '').replaceAll('"', '""') + '"').join(';')).join('\r\n'), 'text/csv;charset=utf-8');
+};
+$('restore').onchange = async e => {
+  try {
+    const d = JSON.parse(await e.target.files[0].text());
+    if (!Array.isArray(d.rows) || !Array.isArray(d.ouv)) throw Error();
+    if (confirm(`Remplacer les données du téléphone par la sauvegarde (${d.rows.length} BL) ?`)) { data = d; persist(); render(); }
+  } catch { alert('Sauvegarde invalide'); }
+  e.target.value = '';
+};
+
+/* ---------- Lecture du texte du BL ---------- */
+function toNum(s) { return Number(String(s).replace(/\s/g, '').replace(',', '.')); }
+function parseBL(text, cap) {
+  const out = {};
+  const lines = text.split(/\r?\n/).map(s => s.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const low = lines.map(l => l.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
+
+  // N° BL : après un mot-clé (même ligne ou ligne suivante), 4 à 12 chiffres
+  const kwBL = /(bon de livraison|bon livraison|\bb\.? ?l\.?\b|n[°o0º] ?(de )?bon|\bbon n|numero|\bno\b|\bn[°º])/;
+  for (let i = 0; i < low.length && !out.bl; i++) {
+    if (!kwBL.test(low[i]) || /commande|client|chantier|tel|siret|tva|camion|vehicule|immat/.test(low[i])) continue;
+    const after = lines[i].slice(lines[i].search(/\d/) >= 0 ? 0 : lines[i].length);
+    const m = (after + ' ' + (lines[i + 1] || '')).match(/\b([A-Z]{0,3}\d{4,12})\b/);
+    if (m) out.bl = m[1];
+  }
+
+  // Date : jj/mm/aaaa, jj.mm.aa, jj-mm-aaaa ; on préfère celle près du mot « date » / « livr »
+  const dates = [];
+  lines.forEach((l, i) => {
+    for (const m of l.matchAll(/\b(\d{1,2})\s?[\/.\-]\s?(\d{1,2})\s?[\/.\-]\s?(\d{4}|\d{2})\b/g)) {
+      let [, d, mo, y] = m; d = +d; mo = +mo; y = +y; if (y < 100) y += 2000;
+      if (d < 1 || d > 31 || mo < 1 || mo > 12 || y < 2000 || y > 2100) continue;
+      const iso = `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      const score = (/date|livr|le /.test(low[i]) ? 2 : 0) - (/commande|valid|edit|imprim/.test(low[i]) ? 1 : 0);
+      dates.push({iso, score, i});
+    }
+  });
+  dates.sort((a, b) => b.score - a.score || a.i - b.i);
+  if (dates[0]) out.date = dates[0].iso;
+
+  // Volume livré : nombre suivi de m3 / m³, ou sur une ligne « quantité / volume / livré »
+  const max = Math.max(cap * 1.6, 12);
+  const vols = [];
+  lines.forEach((l, i) => {
+    const ctx = low[i] + ' ' + (low[i - 1] || '');
+    let base = 0;
+    if (/livr|quantit|volume|qte|qté/.test(ctx)) base += 2;
+    if (/livr/.test(low[i])) base += 1;
+    if (/cumul|total|command|reste|deja|prevu|solde/.test(low[i])) base -= 3;
+    for (const m of l.matchAll(/(\d{1,2}(?:[.,]\d{1,3})?)\s*(m\s?3|m³|m\b|M3)/g)) {
+      const v = toNum(m[1]); if (v > 0 && v <= max) vols.push({v, score: base + 2, i});
+    }
+    if (base >= 2) for (const m of ((lines[i + 1] && !/\d/.test(l.replace(/\d{1,2}[\/.]\d{1,2}[\/.]\d{2,4}/g, ''))) ? lines[i + 1] : l).matchAll(/\b(\d{1,2}[.,]\d{1,3}|\d{1,2})\b/g)) {
+      const v = toNum(m[1]); if (v > 0 && v <= max) vols.push({v, score: base, i});
+    }
+  });
+  vols.sort((a, b) => b.score - a.score || a.i - b.i);
+  if (vols[0]) out.vol = String(vols[0].v).replace('.', ',');
+
+  // Description béton : ligne « Description / Désignation / Formule » ou ligne avec une classe C25/30, CEM, XC…
+  let i = low.findIndex(l => /description|designation|formule|produit|article/.test(l));
+  if (i >= 0) {
+    const rest = lines[i].replace(/^.*?(description du beton|description du béton|description|désignation|designation|formule|produit|article)\s*:?\s*/i, '').trim();
+    out.formule = rest.length > 3 ? rest : (lines[i + 1] || '');
+  }
+  if (!out.formule || !/[a-z]/i.test(out.formule)) {
+    const j = lines.findIndex(l => /\bC\s?\d{2}\s?\/\s?\d{2}\b|\bBPS\b|\bBCN\b|\bCEM\s?[IV]|\bX[CDFSAM]\d\b|\bS[1-5]\b.*\bD\s?\d{2}|\bDmax/i.test(l));
+    if (j >= 0) out.formule = lines[j];
+  }
+  if (out.formule) out.formule = out.formule.replace(/\bCEM\s?[Il1|]{2,3}\b/g, m => 'CEM ' + m.slice(3).trim().replace(/[l1|]/g, 'I')).replace(/\s*\d{1,2}[.,]\d{1,3}\s*(m3|m³).*$/i, '').trim().slice(0, 120);
+
+  // Options / adjuvants
+  const opt = lines.filter((l, k) => /adjuvant|retard|plastifi|hydrofu|fibre|accelera|entraineur|antigel|pompe|toupie tapis|tapis/.test(low[k]) && !/^(adjuvants?|options?)\s*:?\s*$/i.test(l));
+  if (opt.length) out.opt = opt.slice(0, 2).join(' / ').replace(/^(adjuvants?|options?)\s*:?\s*/i, '').slice(0, 120);
+  return out;
+}
+
+/* ---------- Retouche de la photo avant lecture ---------- */
+async function prepareImage(file) {
+  let src;
+  try { src = await createImageBitmap(file, {imageOrientation: 'from-image'}); }
+  catch {
+    src = await new Promise((ok, ko) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => ko(new Error('Photo illisible')); im.src = URL.createObjectURL(file); });
+  }
+  const w0 = src.width, h0 = src.height, s = Math.min(1, 2400 / Math.max(w0, h0));
+  const w = Math.round(w0 * s), h = Math.round(h0 * s);
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const ctx = c.getContext('2d', {willReadFrequently: true});
+  ctx.drawImage(src, 0, 0, w, h);
+  const img = ctx.getImageData(0, 0, w, h), p = img.data, hist = new Uint32Array(256);
+  for (let k = 0; k < p.length; k += 4) { const g = (p[k] * 77 + p[k + 1] * 150 + p[k + 2] * 29) >> 8; p[k] = g; hist[g]++; }
+  // étirement du contraste (2 % les plus sombres → noir, 2 % les plus clairs → blanc)
+  const n = w * h; let lo = 0, hi = 255, acc = 0;
+  for (; lo < 255; lo++) { acc += hist[lo]; if (acc > n * 0.02) break; }
+  acc = 0; for (; hi > 0; hi--) { acc += hist[hi]; if (acc > n * 0.02) break; }
+  const span = Math.max(1, hi - lo);
+  for (let k = 0; k < p.length; k += 4) { const v = Math.max(0, Math.min(255, (p[k] - lo) * 255 / span)); p[k] = p[k + 1] = p[k + 2] = v; }
+  ctx.putImageData(img, 0, 0);
+  return c;
+}
+
+/* ---------- Moteur OCR (fichiers du site, Internet en secours) ---------- */
+function loadScript(src) {
+  return new Promise((ok, fail) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => fail(new Error('Téléchargement bloqué : ' + src)); document.head.append(s); });
+}
+function timeout(p, ms, msg) { let t; return Promise.race([p, new Promise((_, rej) => t = setTimeout(() => rej(new Error(msg || 'Délai dépassé')), ms))]).finally(() => clearTimeout(t)); }
+function progress(m) {
+  const labels = {'loading tesseract core': 'Chargement du moteur', 'initializing tesseract': 'Démarrage', 'loading language traineddata': 'Chargement du français', 'initializing api': 'Préparation', 'recognizing text': 'Lecture du BL'};
+  if (!m.status) return;
+  $('status').textContent = (labels[m.status] || m.status) + (typeof m.progress === 'number' ? ' ' + Math.round(m.progress * 100) + ' %' : '') + '…';
+  if (typeof m.progress === 'number') { $('bar').style.display = 'block'; $('bar').firstElementChild.style.width = Math.round(m.progress * 100) + '%'; }
+}
+let workerPromise = null;
+async function createLocalWorker() {
+  if (!window.Tesseract) await timeout(loadScript('./ocr/tesseract.min.js'), 20000, 'Chargement du moteur trop long');
+  return Tesseract.createWorker('fra', 1, {
+    workerPath: new URL('./ocr/worker.min.js', location.href).href,
+    langPath: new URL('./ocr/lang/', location.href).href,
+    corePath: new URL('./ocr/core/', location.href).href,
+    logger: progress
+  });
+}
+async function createCdnWorker() {
+  if (!window.Tesseract) await timeout(loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js'), 20000, 'Chargement du moteur trop long');
+  return Tesseract.createWorker('fra', 1, {logger: progress});
+}
+function getWorker() {
+  if (!workerPromise) {
+    workerPromise = (async () => {
+      let w;
+      try { w = await timeout(createLocalWorker(), 120000, 'Démarrage du moteur trop long'); }
+      catch (e) { console.warn('OCR local indisponible, essai Internet', e); w = await timeout(createCdnWorker(), 120000, 'Démarrage du moteur trop long'); }
+      await w.setParameters({preserve_interword_spaces: '1', user_defined_dpi: '300'});
+      return w;
+    })();
+    workerPromise.catch(() => { workerPromise = null; });
+  }
+  return workerPromise;
+}
+
+let busy = false;
+function setBusy(b) { busy = b; $('takePhoto').disabled = b; $('choosePhoto').disabled = b; }
+function mark(id, value) {
+  if (value) { $(id).value = value; $(id).classList.add('auto'); $(id).classList.remove('missing'); }
+  else if (!$(id).value) { $(id).classList.add('missing'); $(id).classList.remove('auto'); }
+}
+async function readPhoto(f) {
+  if (!f || busy) return;
+  setBusy(true);
+  const url = URL.createObjectURL(f);
+  $('preview').src = url; $('preview').style.display = 'block';
+  $('status').textContent = 'Photo chargée. Préparation…'; $('rawBox').hidden = true;
+  try {
+    const [worker, canvas] = await Promise.all([getWorker(), prepareImage(f)]);
+    const r = await timeout(worker.recognize(canvas), 90000, 'Lecture trop longue');
+    const text = r.data.text || '';
+    $('raw').textContent = text; $('rawBox').hidden = !text.trim();
+    if (!text.trim()) throw new Error('Aucun texte reconnu : reprenez une photo nette et bien cadrée.');
+    FIELDS.forEach(k => $(k).value = '');
+    const o = parseBL(text, data.cap);
+    mark('bl', o.bl); mark('date', o.date); mark('formule', o.formule); mark('volume', o.vol); mark('options', o.opt);
+    $('options').classList.remove('missing');
+    calc();
+    const found = ['bl', 'date', 'formule', 'vol'].filter(k => o[k]).length;
+    $('status').textContent = found === 4 ? 'Lecture terminée. Vérifiez les champs puis choisissez l’ouvrage.'
+      : `Lecture terminée : ${found} champ(s) sur 4 trouvés. Complétez les cases orange.`;
+  } catch (e) {
+    $('status').textContent = 'Lecture automatique impossible : ' + (e?.message || String(e)) + '\nReprenez la photo ou saisissez les champs à la main.';
+    workerPromise = null;
+  } finally {
+    $('bar').style.display = 'none';
+    setBusy(false);
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+}
+// On démarre le moteur dès l'appui sur le bouton, pendant que la photo est prise
+$('takePhoto').addEventListener('click', () => { getWorker().catch(() => {}); $('photo').click(); });
+$('choosePhoto').addEventListener('click', () => { getWorker().catch(() => {}); $('gallery').click(); });
+$('photo').addEventListener('change', e => { readPhoto(e.target.files[0]); e.target.value = ''; });
+$('gallery').addEventListener('change', e => { readPhoto(e.target.files[0]); e.target.value = ''; });
+render();
+</script>
+</body>
+</html>
